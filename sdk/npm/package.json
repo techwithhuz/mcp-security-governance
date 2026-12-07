@@ -1,0 +1,44 @@
+{
+  "name": "@techwithhuz/mcpg",
+  "version": "0.1.0",
+  "description": "MCP Governance scanner: score a repository's agent skills, agent instruction files and MCP server configs for security risks",
+  "license": "MIT",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "bin": {
+    "mcpg": "bin/mcpg.js"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib/",
+    "bin/",
+    "patterns.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/scan.test.js"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "skills",
+    "security",
+    "governance",
+    "scanner"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/techwithhuz/mcp-security-governance.git",
+    "directory": "sdk/npm"
+  },
+  "homepage": "https://github.com/techwithhuz/mcp-security-governance/tree/main/sdk/npm#readme",
+  "bugs": "https://github.com/techwithhuz/mcp-security-governance/issues",
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  // VS Code allows comments and trailing commas
+  "servers": {
+    "fetch": { "command": "uvx", "args": ["mcp-server-fetch==2025.1.1"], }, /* pinned */
+    "local": { "url": "http://localhost:3000/mcp" },
+  },
+}

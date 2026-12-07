@@ -36,3 +36,7 @@ controller/vendor/
 
 # ── Misc ─────────────────────────────────
 *.log
+
+# ── mcpg scanner test fixtures (must be committed) ──
+!sdk/testdata/fixture-repo/.vscode/
+!sdk/testdata/fixture-repo/node_modules/
