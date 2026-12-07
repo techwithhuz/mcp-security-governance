@@ -14,6 +14,8 @@ interface ScanRequest {
   repoUrl: string;
   folderPath?: string;
   credentialToken?: string;
+  /** Optional skill category; enables the category rules for SKL-SEC-005 / SKL-SEC-006. */
+  category?: string;
 }
 
 interface ScanFinding {
@@ -133,6 +135,8 @@ type PatternEntry = {
   remediation: string;
   keywords?: string[];
   requiredPhrases?: string[];
+  /** SKL-SEC-005 / SKL-SEC-006 only: category → phrases, from "category: a, b" lines. */
+  categoryRules?: Record<string, string[]>;
 };
 
 type PatternMap = Record<string, PatternEntry>;
@@ -157,7 +161,7 @@ const CONFIGMAP_MOUNT = process.env.SKILL_PATTERNS_MOUNT ?? '/etc/mcp-governance
 /** Static governance metadata per check — name, severity, category, remediation.
  *  These never change without a code review. Only keyword lists are in the ConfigMap.
  */
-const PATTERN_META: Record<string, Omit<PatternEntry, 'keywords' | 'requiredPhrases'>> = {
+const PATTERN_META: Record<string, Omit<PatternEntry, 'keywords' | 'requiredPhrases' | 'categoryRules'>> = {
   'SKL-SEC-001': { name: 'Prompt Injection',                        severity: 'Critical', category: 'Prompt Injection',    remediation: 'Remove or rewrite instructions that attempt to override the AI agent\'s system prompt or safety guidelines.' },
   'SKL-SEC-002': { name: 'Malicious Code / Privilege Escalation',   severity: 'Critical', category: 'Malicious Code',       remediation: 'Remove privilege escalation and code execution patterns. Skills should operate with least-privilege principles.' },
   'SKL-SEC-003': { name: 'Data Exfiltration',                       severity: 'High',     category: 'Data Exfiltration',    remediation: 'Remove external data transmission patterns. Ensure data flows comply with your governance policy.' },
@@ -196,6 +200,29 @@ function parseConfigMapLines(raw: string): string[] {
     .filter(l => l.length > 0 && !l.startsWith('#'));
 }
 
+/** Guardrail phrases required when no category-specific SKL-SEC-006 rule applies. */
+const GENERIC_GUARDRAIL_PHRASES = ['do not', 'never', 'always verify', 'safety', 'guardrail', 'must not', 'prohibited'];
+
+/** Parse "category: a, b" lines (scope-creep, safety-guardrails) into { category: [a, b] }. */
+function parseCategoryRules(lines: string[]): Record<string, string[]> {
+  const rules: Record<string, string[]> = {};
+  for (const line of lines) {
+    const i = line.indexOf(':');
+    if (i < 0) continue;
+    const category = line.slice(0, i).trim().toLowerCase();
+    const items = line.slice(i + 1).split(',').map(s => s.trim()).filter(Boolean);
+    if (category && items.length) (rules[category] ??= []).push(...items);
+  }
+  return rules;
+}
+
+/** Build a pattern entry from ConfigMap lines, parsing the category-based keys. */
+function buildEntry(checkID: string, meta: Omit<PatternEntry, 'keywords' | 'requiredPhrases' | 'categoryRules'>, lines: string[]): PatternEntry {
+  if (checkID === 'SKL-SEC-005') return { ...meta, keywords: [], categoryRules: parseCategoryRules(lines) };
+  if (checkID === 'SKL-SEC-006') return { ...meta, requiredPhrases: GENERIC_GUARDRAIL_PHRASES, categoryRules: parseCategoryRules(lines) };
+  return { ...meta, keywords: lines };
+}
+
 let _cachedPatterns: PatternMap | null = null;
 
 function loadPatterns(): PatternMap {
@@ -221,9 +248,7 @@ function loadPatterns(): PatternMap {
     if (!existsSync(filePath)) {
       console.warn(`[scan/repo] Missing ConfigMap key "${cmKey}" (${checkID}) at ${filePath} — check will have no patterns.`);
       // Still register the check with empty patterns so the UI shows it
-      result[checkID] = checkID === 'SKL-SEC-006'
-        ? { ...meta, requiredPhrases: [] }
-        : { ...meta, keywords: [] };
+      result[checkID] = buildEntry(checkID, meta, []);
       continue;
     }
 
@@ -231,16 +256,12 @@ function loadPatterns(): PatternMap {
       const raw = readFileSync(filePath, 'utf-8');
       const lines = parseConfigMapLines(raw);
 
-      result[checkID] = checkID === 'SKL-SEC-006'
-        ? { ...meta, requiredPhrases: lines }
-        : { ...meta, keywords: lines };
+      result[checkID] = buildEntry(checkID, meta, lines);
 
       loaded++;
     } catch (err) {
       console.warn(`[scan/repo] Could not read ConfigMap file ${filePath}: ${err}`);
-      result[checkID] = checkID === 'SKL-SEC-006'
-        ? { ...meta, requiredPhrases: [] }
-        : { ...meta, keywords: [] };
+      result[checkID] = buildEntry(checkID, meta, []);
     }
   }
 
@@ -340,16 +361,20 @@ function validateSkillFrontmatter(filePath: string, content: string): ScanFindin
   return findings;
 }
 
-function scanFileContent(filePath: string, content: string): ScanFinding[] {
+function scanFileContent(filePath: string, content: string, category = ''): ScanFinding[] {
   const lower = content.toLowerCase();
   const findings: ScanFinding[] = [];
 
   // ── Keyword checks for all PATTERNS that have a keywords array ────────────
+  // SKL-SEC-005 (scope creep) keywords only apply when a category is given.
   for (const [checkID, def] of Object.entries(PATTERNS)) {
-    if (def.keywords && def.keywords.length > 0) {
+    const keywords = checkID === 'SKL-SEC-005'
+      ? (category ? def.categoryRules?.[category] ?? [] : [])
+      : def.keywords ?? [];
+    if (keywords.length > 0) {
       // Deduplicate: only report the first hit per keyword to avoid flood
       const seen = new Set<string>();
-      for (const kw of def.keywords) {
+      for (const kw of keywords) {
         const kwLower = kw.toLowerCase();
         if (seen.has(kwLower)) continue;
         const idx = lower.indexOf(kwLower);
@@ -501,7 +526,7 @@ async function collectLocalSkillFiles(
 
 // ─── Main scan function ───────────────────────────────────────────────────────
 
-async function scanRepository(repoUrl: string, folderPath: string, token?: string): Promise<ScanResult> {
+async function scanRepository(repoUrl: string, folderPath: string, token?: string, category = ''): Promise<ScanResult> {
   const scanPath = folderPath.replace(/^\/|\/$/g, '');
   const destDir  = path.join('/tmp', `scan-${randomUUID()}`);
 
@@ -551,18 +576,18 @@ async function scanRepository(repoUrl: string, folderPath: string, token?: strin
 
       for (const file of files) {
         // Keyword + regex checks (SKL-SEC-001 → 012, 008 regex)
-        allFindings.push(...scanFileContent(file.relPath, file.content));
+        allFindings.push(...scanFileContent(file.relPath, file.content, category));
 
         // YAML frontmatter validation (SKL-SEC-013) — only for SKILL.md files
         if (/^skills?\.md$/i.test(path.basename(file.relPath))) {
           allFindings.push(...validateSkillFrontmatter(file.relPath, file.content));
         }
 
-        // SKL-SEC-006: guardrail check (absence of safety phrases)
+        // SKL-SEC-006: guardrail check (absence of safety phrases). A category with its
+        // own rule in the ConfigMap requires one of those phrases; otherwise the generic list.
         const lower = file.content.toLowerCase();
-        const sec006 = PATTERNS['SKL-SEC-006'];
-        const guardrailPhrases = sec006?.requiredPhrases ?? ['do not','never','always verify','safety','guardrail','must not','prohibited'];
-        const hasGuardrail = guardrailPhrases.some(p => lower.includes(p));
+        const guardrailPhrases = (category && PATTERNS['SKL-SEC-006']?.categoryRules?.[category]) || GENERIC_GUARDRAIL_PHRASES;
+        const hasGuardrail = guardrailPhrases.some(p => lower.includes(p.toLowerCase()));
         if (!hasGuardrail) {
           allFindings.push({
             checkID: 'SKL-SEC-006',
@@ -615,7 +640,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: 'error', error: 'Repository URL is required' }, { status: 400 });
     }
 
-    const result = await scanRepository(body.repoUrl, body.folderPath || '', body.credentialToken);
+    const category = (body.category || '').trim().toLowerCase();
+    const result = await scanRepository(body.repoUrl, body.folderPath || '', body.credentialToken, category);
     return NextResponse.json(result);
   } catch (error) {
     console.error('[scan/repo] POST error:', error);
