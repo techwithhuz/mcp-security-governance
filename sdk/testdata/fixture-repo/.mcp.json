@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "abc123literalvalue", "LOG_LEVEL": "debug" }
+    },
+    "remote": { "type": "http", "url": "http://mcp.example.com/mcp" },
+    "box": { "command": "docker", "args": ["run", "--rm", "--privileged", "mcp/box:1.0"] },
+    "pinned": { "command": "npx", "args": ["-y", "@scope/tool@1.2.3"], "env": { "API_KEY": "${env:API_KEY}" } }
+  }
+}

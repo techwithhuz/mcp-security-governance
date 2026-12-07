@@ -40,6 +40,7 @@
 - [Verified Catalog Scoring](#-verified-catalog-scoring)
 - [Skills Catalog Governance](#-skills-catalog-governance)
 - [Skills On-Demand Scanner](#-skills-on-demand-scanner)
+- [Standalone Scanner Packages (npm / Go)](#-standalone-scanner-packages-npm--go)
 - [Governance Controller Status Updates](#-governance-controller-status-updates)
 - [MCP-Server-Centric Scoring](#-mcp-server-centric-scoring)
 - [Scoring Model](#-scoring-model)
@@ -703,6 +704,22 @@ Content-Type: application/json
   ]
 }
 ```
+
+---
+
+## 📦 Standalone Scanner Packages (npm / Go)
+
+You can scan a repository without deploying MCP Governance. The `mcpg` CLI and library score **agent skills**, **agent instruction files** and **MCP server configs** using the dashboard scanner's checks and scoring. It's available as an npm package and a Go module, and both give identical results.
+
+```bash
+npm install -g @techwithhuz/mcpg        # from GitHub Packages, see sdk/npm/README.md
+go install github.com/techwithhuz/mcp-security-governance/sdk/go/cmd/mcpg@latest
+
+mcpg scan https://github.com/anthropics/skills
+mcpg scan . --min-score 80              # CI gate
+```
+
+See [`sdk/README.md`](sdk/README.md) for flags, library usage, the full check list and the release process.
 
 ---
 
